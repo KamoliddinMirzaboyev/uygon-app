@@ -42,6 +42,7 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
 
   @override
   void dispose() {
+    SoundPreview.stop();
     _label.dispose();
     super.dispose();
   }
@@ -49,6 +50,8 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
   void _set(UygAlarm a) => setState(() => _a = a);
 
   Future<void> _save() async {
+    await SoundPreview.stop();
+    if (!mounted) return;
     final t = ref.read(l10nProvider);
     if (_a.challenge.needsScan && (_a.scanValue ?? '').isEmpty) {
       ScaffoldMessenger.of(context)
@@ -112,21 +115,23 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
       showDragHandle: true,
       builder: (c) => StatefulBuilder(
         builder: (c, setSheet) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var d = 1; d <= 7; d++)
-                ListTile(
-                  title: Text(t.weekdaysFull[d - 1]),
-                  trailing: days.contains(d)
-                      ? const Icon(Icons.check, color: kAccent)
-                      : null,
-                  onTap: () => setSheet(() {
-                    days.contains(d) ? days.remove(d) : days.add(d);
-                    _set(_a.copyWith(days: {...days}));
-                  }),
-                ),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var d = 1; d <= 7; d++)
+                  ListTile(
+                    title: Text(t.weekdaysFull[d - 1]),
+                    trailing: days.contains(d)
+                        ? const Icon(Icons.check, color: kAccent)
+                        : null,
+                    onTap: () => setSheet(() {
+                      days.contains(d) ? days.remove(d) : days.add(d);
+                      _set(_a.copyWith(days: {...days}));
+                    }),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -140,20 +145,22 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final type in ChallengeType.values)
-              ListTile(
-                leading: Icon(challengeIcon(type), color: kAccent),
-                title: Text(t(type.name)),
-                subtitle: Text(t('${type.name}Sub')),
-                trailing: type == _a.challenge
-                    ? const Icon(Icons.check, color: kAccent)
-                    : null,
-                onTap: () => Navigator.pop(c, type),
-              ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final type in ChallengeType.values)
+                ListTile(
+                  leading: Icon(challengeIcon(type), color: kAccent),
+                  title: Text(t(type.name)),
+                  subtitle: Text(t('${type.name}Sub')),
+                  trailing: type == _a.challenge
+                      ? const Icon(Icons.check, color: kAccent)
+                      : null,
+                  onTap: () => Navigator.pop(c, type),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -174,21 +181,37 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
     switch (_a.challenge) {
       case ChallengeType.math:
         return [
-          GroupRow(
-            title: t('difficulty'),
-            chevron: false,
-            trailing: SegmentedButton<Difficulty>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: Difficulty.easy, label: Text(t('easy'))),
-                ButtonSegment(
-                  value: Difficulty.medium,
-                  label: Text(t('medium')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t('difficulty'), style: const TextStyle(fontSize: 17)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<Difficulty>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: Difficulty.easy,
+                        label: Text(t('easy')),
+                      ),
+                      ButtonSegment(
+                        value: Difficulty.medium,
+                        label: Text(t('medium')),
+                      ),
+                      ButtonSegment(
+                        value: Difficulty.hard,
+                        label: Text(t('hard')),
+                      ),
+                    ],
+                    selected: {_a.difficulty},
+                    onSelectionChanged: (s) =>
+                        _set(_a.copyWith(difficulty: s.first)),
+                  ),
                 ),
-                ButtonSegment(value: Difficulty.hard, label: Text(t('hard'))),
               ],
-              selected: {_a.difficulty},
-              onSelectionChanged: (s) => _set(_a.copyWith(difficulty: s.first)),
             ),
           ),
         ];
@@ -255,12 +278,12 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
 
   // ---- ringtone -----------------------------------------------------------
 
-  Future<void> _pickRingtone() async {
+  Future<void> _pickRingtone([String? initialPlaying]) async {
     final t = ref.read(l10nProvider);
     String currentRingtone = _a.ringtone;
-    String? playingRingtone;
+    String? playingRingtone = initialPlaying;
 
-    await showModalBottomSheet<void>(
+    final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -269,7 +292,7 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
           void togglePlay(String ringtoneKey) async {
             if (playingRingtone == ringtoneKey) {
               await SoundPreview.stop();
-              setModalState(() => playingRingtone = null);
+              if (context.mounted) setModalState(() => playingRingtone = null);
             } else {
               setModalState(() {
                 currentRingtone = ringtoneKey;
@@ -390,21 +413,13 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
                     leading: const Icon(Icons.library_music),
                     title: Text(t('phoneRingtones')),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await SoundPreview.stop();
-                      if (context.mounted) Navigator.pop(context);
-                      await _pickPhoneSound(t);
-                    },
+                    onTap: () => Navigator.pop(context, 'phone'),
                   ),
                   ListTile(
                     leading: const Icon(Icons.folder_open),
                     title: Text(t('customFile')),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await SoundPreview.stop();
-                      if (context.mounted) Navigator.pop(context);
-                      await _pickCustomSound();
-                    },
+                    onTap: () => Navigator.pop(context, 'file'),
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -415,27 +430,51 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
       ),
     );
     await SoundPreview.stop();
+    if (!mounted) return;
+    if (action == 'phone') {
+      await _pickPhoneSound(t);
+    } else if (action == 'file') {
+      await _pickCustomSound(t);
+    }
   }
 
-  Future<void> _pickCustomSound() async {
-    final picked = await FilePicker.pickFile(type: FileType.audio);
-    final path = picked?.path;
-    if (path == null) return;
-    // Copy next to the app's data so it survives the picker's cache cleanup.
-    final dir = Directory(
-      p.join((await getApplicationDocumentsDirectory()).path, 'ringtones'),
-    );
-    await dir.create(recursive: true);
-    final name = '${_a.id}_${p.basename(path)}';
-    final targetPath = p.join(dir.path, name);
-    await File(path).copy(targetPath);
-    final rel = p.join('ringtones', name);
-    _set(_a.copyWith(ringtone: rel));
-    await SoundPreview.playFile(targetPath);
+  Future<void> _pickCustomSound(L10n t) async {
+    try {
+      final picked = await FilePicker.pickFile(type: FileType.audio);
+      final path = picked?.path;
+      if (path == null) return;
+      // Copy next to the app's data so it survives the picker's cache cleanup.
+      final dir = Directory(
+        p.join((await getApplicationDocumentsDirectory()).path, 'ringtones'),
+      );
+      await dir.create(recursive: true);
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final name = '${_a.id}_${ts}_${p.basename(path)}';
+      final targetPath = p.join(dir.path, name);
+      await File(path).copy(targetPath);
+      final rel = p.join('ringtones', name);
+      _set(_a.copyWith(ringtone: rel));
+      await SoundPreview.playFile(targetPath);
+      if (mounted) await _pickRingtone(rel);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t('ringtoneError'))));
+      }
+    }
   }
 
   Future<void> _pickPhoneSound(L10n t) async {
-    final sounds = await SystemRingtones.list();
+    List<SystemSound> sounds;
+    try {
+      sounds = await SystemRingtones.list();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t('ringtoneError'))));
+      }
+      return;
+    }
     if (!mounted) return;
     SystemSound? selectedSound;
     String? playingUri;
@@ -449,7 +488,7 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
           void togglePlay(SystemSound sound) async {
             if (playingUri == sound.uri) {
               await SoundPreview.stop();
-              setModalState(() => playingUri = null);
+              if (context.mounted) setModalState(() => playingUri = null);
             } else {
               setModalState(() {
                 selectedSound = sound;
@@ -492,40 +531,50 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: ListView.builder(
-                    controller: scroll,
-                    itemCount: sounds.length,
-                    itemBuilder: (_, i) {
-                      final sound = sounds[i];
-                      final isSelected = selectedSound?.uri == sound.uri;
-                      final isPlaying = playingUri == sound.uri;
-                      return ListTile(
-                        leading: const Icon(Icons.music_note),
-                        title: Text(sound.title),
-                        selected: isSelected,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: Icon(
-                                isPlaying
-                                    ? Icons.stop_circle_rounded
-                                    : Icons.play_circle_outline_rounded,
-                                color: isPlaying
-                                    ? Theme.of(context).colorScheme.primary
-                                    : null,
-                              ),
-                              onPressed: () => togglePlay(sound),
+                  child: sounds.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              t('noRingtones'),
+                              textAlign: TextAlign.center,
                             ),
-                            if (isSelected)
-                              Icon(Icons.check,
-                                  color: Theme.of(context).colorScheme.primary),
-                          ],
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: scroll,
+                          itemCount: sounds.length,
+                          itemBuilder: (_, i) {
+                            final sound = sounds[i];
+                            final isSelected = selectedSound?.uri == sound.uri;
+                            final isPlaying = playingUri == sound.uri;
+                            return ListTile(
+                              leading: const Icon(Icons.music_note),
+                              title: Text(sound.title),
+                              selected: isSelected,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(
+                                      isPlaying
+                                          ? Icons.stop_circle_rounded
+                                          : Icons.play_circle_outline_rounded,
+                                      color: isPlaying
+                                          ? Theme.of(context).colorScheme.primary
+                                          : null,
+                                    ),
+                                    onPressed: () => togglePlay(sound),
+                                  ),
+                                  if (isSelected)
+                                    Icon(Icons.check,
+                                        color: Theme.of(context).colorScheme.primary),
+                                ],
+                              ),
+                              onTap: () => togglePlay(sound),
+                            );
+                          },
                         ),
-                        onTap: () => togglePlay(sound),
-                      );
-                    },
-                  ),
                 ),
               ],
             ),
@@ -535,9 +584,23 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
     );
     await SoundPreview.stop();
     if (selectedSound != null) {
-      final safe = selectedSound!.title.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_');
-      final rel = await SystemRingtones.copy(selectedSound!.uri, 'sys_${_a.id}_$safe');
-      _set(_a.copyWith(ringtone: rel));
+      try {
+        final raw = selectedSound!.title
+            .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        final safe = raw.isEmpty ? 'ringtone' : raw;
+        final ts = DateTime.now().millisecondsSinceEpoch;
+        final rel = await SystemRingtones.copy(
+          selectedSound!.uri,
+          'sys_${_a.id}_${ts}_$safe',
+        );
+        if (mounted) _set(_a.copyWith(ringtone: rel));
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(t('ringtoneError'))));
+        }
+      }
     }
   }
 
@@ -549,16 +612,20 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
     final base = p.basename(_a.ringtone);
     if (base.startsWith('sys_')) {
       final name = base
-          .replaceFirst(RegExp(r'^sys_\d+_'), '')
-          .replaceAll('_', ' ');
-      return t('phoneSoundNamed', {'name': name});
+          .replaceFirst(RegExp(r'^sys_\d+_(?:\d+_)?'), '')
+          .replaceAll('_', ' ')
+          .trim();
+      return t('phoneSoundNamed', {'name': name.isEmpty ? 'Ringtone' : name});
     }
-    return t('customFileNamed', {'name': base});
+    final clean = base.replaceFirst(RegExp(r'^\d+_(?:\d+_)?'), '');
+    return t('customFileNamed', {'name': clean});
   }
 
-  void _preview() {
+  Future<void> _preview() async {
+    await SoundPreview.stop();
+    if (!mounted) return;
     final payload = RingPayload(_a.id, RingKind.ring);
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
         builder: (_) => RingScreen(
@@ -780,16 +847,24 @@ class _AlarmEditScreenState extends ConsumerState<AlarmEditScreen> {
 }
 
 /// Full-screen scanner used to register the code the user must scan later.
-class _RegisterCodeScreen extends ConsumerWidget {
+class _RegisterCodeScreen extends ConsumerStatefulWidget {
   const _RegisterCodeScreen({required this.type});
 
   final ChallengeType type;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RegisterCodeScreen> createState() =>
+      _RegisterCodeScreenState();
+}
+
+class _RegisterCodeScreenState extends ConsumerState<_RegisterCodeScreen> {
+  bool _popped = false;
+
+  @override
+  Widget build(BuildContext context) {
     final t = ref.watch(l10nProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(t(type.name))),
+      appBar: AppBar(title: Text(t(widget.type.name))),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -798,9 +873,13 @@ class _RegisterCodeScreen extends ConsumerWidget {
             const SizedBox(height: 16),
             Expanded(
               child: CodeScanner(
-                type: type,
+                type: widget.type,
                 height: double.infinity,
-                onCode: (v) => Navigator.of(context).pop(v),
+                onCode: (v) {
+                  if (_popped || !mounted) return;
+                  _popped = true;
+                  Navigator.of(context).pop(v);
+                },
               ),
             ),
           ],

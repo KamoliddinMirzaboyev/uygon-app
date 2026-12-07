@@ -24,11 +24,20 @@ class StepCounter {
   int? _base;
   int _fallbackSteps = 0;
   bool _hardwareWorking = false;
+  bool _stopped = false;
 
   Future<void> start() async {
-    final status = await Permission.activityRecognition.request();
-    if (!status.isGranted) return _startFallback();
+    _stopped = false;
+    var granted = false;
+    try {
+      granted = (await Permission.activityRecognition.request()).isGranted;
+    } catch (_) {
+      granted = false;
+    }
+    if (_stopped) return;
+    if (!granted) return _startFallback();
     _pedo = Pedometer.stepCountStream.listen((e) {
+      if (_stopped) return;
       _hardwareWorking = true;
       _silenceTimer?.cancel();
       _accel?.stop();
@@ -38,22 +47,23 @@ class StepCounter {
     }, onError: (_) => _startFallback());
     // Some phones expose no step sensor and never report an error.
     _silenceTimer = Timer(const Duration(seconds: 6), () {
-      if (!_hardwareWorking) _startFallback();
+      if (!_stopped && !_hardwareWorking) _startFallback();
     });
   }
 
   void _startFallback() {
-    if (_accel != null) return;
+    if (_stopped || _accel != null) return;
     _accel = PeakDetector(
       threshold: 2.0,
       minGap: const Duration(milliseconds: 350),
       onPeak: () {
-        if (!_hardwareWorking) onSteps(++_fallbackSteps);
+        if (!_stopped && !_hardwareWorking) onSteps(++_fallbackSteps);
       },
     )..start();
   }
 
   void stop() {
+    _stopped = true;
     _silenceTimer?.cancel();
     _pedo?.cancel();
     _accel?.stop();

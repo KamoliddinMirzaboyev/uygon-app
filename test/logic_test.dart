@@ -1,9 +1,11 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waky/core/l10n.dart';
 import 'package:waky/features/alarms/application/alarm_scheduler.dart';
 import 'package:waky/features/alarms/domain/uyg_alarm.dart';
 import 'package:waky/features/challenges/application/math_generator.dart';
+import 'package:waky/features/challenges/application/step_counter.dart';
 import 'package:waky/features/challenges/application/typing_sentences.dart';
 import 'package:waky/features/challenges/domain/challenge_type.dart';
 
@@ -61,5 +63,60 @@ void main() {
     expect(AlarmScheduler.slotOf(id), 5);
     final p = RingPayload.decode(const RingPayload(42, RingKind.snooze, 2).encode())!;
     expect((p.alarmId, p.kind, p.snoozesUsed), (42, RingKind.snooze, 2));
+  });
+
+  test('scan challenge falls back to math unless a code is registered', () {
+    const emptyQr = UygAlarm(id: 1, hour: 7, minute: 0, challenge: ChallengeType.qr);
+    const blankBc = UygAlarm(
+      id: 2,
+      hour: 7,
+      minute: 0,
+      challenge: ChallengeType.barcode,
+      scanValue: '',
+    );
+    const readyQr = UygAlarm(
+      id: 3,
+      hour: 7,
+      minute: 0,
+      challenge: ChallengeType.qr,
+      scanValue: 'bath-qr',
+    );
+    expect(emptyQr.effectiveChallenge, ChallengeType.math);
+    expect(blankBc.effectiveChallenge, ChallengeType.math);
+    expect(readyQr.effectiveChallenge, ChallengeType.qr);
+  });
+
+  test('typing normalization handles Russian yo and dashes', () {
+    expect(
+      sentenceMatches('Кто рано встает, тот день покоряет.', 'Кто рано встаёт, тот день покоряет.'),
+      isTrue,
+    );
+    expect(
+      sentenceMatches('Каждое утро - это новый шанс', 'Каждое утро — это новый шанс'),
+      isTrue,
+    );
+  });
+
+  test('stepsForMeters rounds up with 0.7 m/step', () {
+    expect(stepsForMeters(20), 29);
+    expect(stepsForMeters(70), 100);
+  });
+
+  test('all localizations translate core keys without falling back', () {
+    const keys = [
+      'retry',
+      'noRingtones',
+      'ringtoneError',
+      'scheduleFailed',
+      'permBattery',
+      'protection',
+      'wakeCheck',
+    ];
+    for (final lang in ['en', 'uz', 'ru']) {
+      final t = L10n(lang);
+      for (final k in keys) {
+        expect(t(k), isNot(equals(k)));
+      }
+    }
   });
 }

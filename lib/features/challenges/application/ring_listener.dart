@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:alarm/alarm.dart';
 import 'package:alarm/utils/alarm_set.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
+import '../../../core/native_channels.dart';
 import '../../alarms/application/alarm_scheduler.dart';
 import '../presentation/ring_screen.dart';
 
@@ -37,13 +39,24 @@ class RingListener {
     final payload = RingPayload.decode(alarm.payload);
     if (payload == null) return;
     _shownNativeId = alarm.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    SoundPreview.stop();
+
+    void push() {
       navigatorKey.currentState?.push(
         MaterialPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => RingScreen(nativeId: alarm.id, payload: payload),
         ),
       );
-    });
+    }
+
+    if (navigatorKey.currentState != null &&
+        SchedulerBinding.instance.schedulerPhase !=
+            SchedulerPhase.persistentCallbacks) {
+      push();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => push());
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
   }
 }

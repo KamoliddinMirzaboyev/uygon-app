@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alarm/alarm.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/animations.dart';
 import '../../../core/ios_widgets.dart';
 import '../../../core/l10n.dart';
+import '../../../core/storage.dart';
 import '../../../core/theme.dart';
 import '../../../core/permissions.dart';
 import '../../settings/presentation/settings_screen.dart';
@@ -23,17 +26,25 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
   PermissionState? _perms;
+  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
-    // Never put a permission dialog on top of a ringing alarm.
-    if (!await Alarm.isRinging()) await Permissions.requestAll();
+    // Never put a permission dialog on top of a ringing alarm, and don't
+    // re-prompt right after onboarding already asked.
+    if (Storage.settings.get('permsAsked') != true && !await Alarm.isRinging()) {
+      await Storage.settings.put('permsAsked', true);
+      await Permissions.requestAll();
+    }
     await _refresh();
   }
 
@@ -50,6 +61,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void dispose() {
+    _ticker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -283,7 +295,8 @@ class _AlarmTile extends ConsumerWidget {
   String _countdown() {
     final next = alarm.nextOccurrence();
     if (next == null) return t('alarmDisabled');
-    final total = (next.difference(DateTime.now()).inSeconds / 60).ceil();
+    final raw = (next.difference(DateTime.now()).inSeconds / 60).ceil();
+    final total = raw < 1 ? 1 : raw;
     final d = total ~/ 1440, h = (total % 1440) ~/ 60, m = total % 60;
     final text = d > 0
         ? t('ringsInDM', {'d': d, 'h': h, 'm': m})
@@ -392,8 +405,18 @@ class _AlarmTile extends ConsumerWidget {
                   ),
                   IosSwitch(
                     value: alarm.enabled,
-                    onChanged: (v) =>
-                        ref.read(alarmsProvider.notifier).toggle(alarm, v),
+                    onChanged: (v) async {
+                      final ok = await ref
+                          .read(alarmsProvider.notifier)
+                          .toggle(alarm, v);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(content: Text(t('scheduleFailed'))),
+                          );
+                      }
+                    },
                   ),
                 ],
               ),

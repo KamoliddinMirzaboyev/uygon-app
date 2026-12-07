@@ -56,23 +56,40 @@ class GroupRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Text(title, style: TextStyle(fontSize: 17, color: titleColor)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child:
-                      trailing ??
-                      (value == null
-                          ? const SizedBox.shrink()
-                          : Text(
-                              value!,
-                              textAlign: TextAlign.end,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 17, color: muted),
-                            )),
+              if (trailing != null && value == null) ...[
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(fontSize: 17, color: titleColor),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                trailing!,
+              ] else ...[
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 17, color: titleColor),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: value == null
+                        ? const SizedBox.shrink()
+                        : Text(
+                            value!,
+                            textAlign: TextAlign.end,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 17, color: muted),
+                          ),
+                  ),
+                ),
+              ],
               if (chevron && onTap != null)
                 Icon(Icons.chevron_right, color: muted, size: 22),
             ],

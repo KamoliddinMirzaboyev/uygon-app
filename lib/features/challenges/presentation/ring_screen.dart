@@ -53,7 +53,7 @@ class RingScreen extends ConsumerStatefulWidget {
 }
 
 class _RingScreenState extends ConsumerState<RingScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _bg = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 3),
@@ -61,11 +61,13 @@ class _RingScreenState extends ConsumerState<RingScreen>
 
   _Phase _phase = _Phase.challenge;
   late int _nativeId = widget.nativeId;
+  DateTime? _mutedUntil;
   int _muteSeconds = 0; // >0 while the sound is silenced
   Timer? _muteTimer;
   late final Timer _clock;
   DateTime _now = DateTime.now();
   bool _scheduledCheck = false;
+  bool _countedOpen = false;
 
   UygAlarm? get _alarm =>
       widget.previewAlarm ??
@@ -74,7 +76,11 @@ class _RingScreenState extends ConsumerState<RingScreen>
   @override
   void initState() {
     super.initState();
-    RingScreen.open.value++;
+    WidgetsBinding.instance.addObserver(this);
+    if (!widget.preview) {
+      RingScreen.open.value++;
+      _countedOpen = true;
+    }
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
@@ -88,15 +94,31 @@ class _RingScreenState extends ConsumerState<RingScreen>
     }
   }
 
+  void _releaseOpenSlot() {
+    if (_countedOpen) {
+      _countedOpen = false;
+      RingScreen.open.value = (RingScreen.open.value - 1).clamp(0, 1 << 30);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (mounted) setState(() => _now = DateTime.now());
+      _syncMuteCountdown();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.preview) {
       SoundPreview.stop();
     }
     _bg.dispose();
     _clock.cancel();
     _muteTimer?.cancel();
-    RingScreen.open.value--;
+    _releaseOpenSlot();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -112,6 +134,10 @@ class _RingScreenState extends ConsumerState<RingScreen>
   /// Runs once the challenge (or the awake check) is complete.
   Future<void> _onSolved() async {
     if (_phase == _Phase.success) return;
+    _muteTimer?.cancel();
+    _mutedUntil = null;
+    _muteSeconds = 0;
+    _releaseOpenSlot();
     final alarm = _alarm;
     final t = ref.read(l10nProvider);
     await _stopNative();
@@ -158,24 +184,38 @@ class _RingScreenState extends ConsumerState<RingScreen>
 
   void _startMuteCountdown(int seconds) {
     _muteTimer?.cancel();
+    _mutedUntil = DateTime.now().add(Duration(seconds: seconds));
     setState(() => _muteSeconds = seconds);
-    _muteTimer = Timer.periodic(const Duration(seconds: 1), (tm) {
-      if (!mounted) return tm.cancel();
-      setState(() => _muteSeconds--);
-      if (_muteSeconds <= 0) {
-        tm.cancel();
-        if (widget.preview) {
-          final ringtone = widget.previewAlarm?.ringtone ?? _alarm?.ringtone;
-          if (ringtone != null) {
-            SoundPreview.playRingtone(ringtone);
-          }
+    _muteTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _syncMuteCountdown(),
+    );
+  }
+
+  void _syncMuteCountdown() {
+    final until = _mutedUntil;
+    if (until == null) return;
+    final left = until.difference(DateTime.now()).inSeconds;
+    if (left <= 0) {
+      _muteTimer?.cancel();
+      _mutedUntil = null;
+      if (mounted) setState(() => _muteSeconds = 0);
+      if (widget.preview) {
+        final ringtone = widget.previewAlarm?.ringtone ?? _alarm?.ringtone;
+        if (ringtone != null) {
+          SoundPreview.playRingtone(ringtone);
         }
       }
-    });
+      return;
+    }
+    if (mounted && left != _muteSeconds) {
+      setState(() => _muteSeconds = left);
+    }
   }
 
   Future<void> _unmuteNow(UygAlarm alarm) async {
     _muteTimer?.cancel();
+    _mutedUntil = null;
     setState(() => _muteSeconds = 0);
     if (widget.preview) {
       final ringtone = widget.previewAlarm?.ringtone ?? _alarm?.ringtone;

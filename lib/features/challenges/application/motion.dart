@@ -45,13 +45,16 @@ class PeakDetector {
   DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
 
   void start() {
-    _sub ??= motionMagnitude().listen((m) {
-      if (m < threshold) return;
-      final now = DateTime.now();
-      if (now.difference(_last) < minGap) return;
-      _last = now;
-      onPeak();
-    });
+    _sub ??= motionMagnitude().listen(
+      (m) {
+        if (m < threshold) return;
+        final now = DateTime.now();
+        if (now.difference(_last) < minGap) return;
+        _last = now;
+        onPeak();
+      },
+      onError: (_) {},
+    );
   }
 
   void stop() {

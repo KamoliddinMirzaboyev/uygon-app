@@ -31,6 +31,7 @@ class _MathChallengeState extends ConsumerState<MathChallenge>
   final _controller = TextEditingController();
   final _focus = FocusNode();
   late MathQuestion _q = _gen.next(widget.difficulty);
+  int _qIndex = 0;
   int _streak = 0;
   bool _wrong = false;
 
@@ -65,6 +66,7 @@ class _MathChallengeState extends ConsumerState<MathChallenge>
     }
     setState(() {
       _q = _gen.next(widget.difficulty);
+      _qIndex++;
       _controller.clear();
     });
     _focus.requestFocus();
@@ -113,7 +115,7 @@ class _MathChallengeState extends ConsumerState<MathChallenge>
             ),
             child: Text(
               '${_q.text} = ?',
-              key: ValueKey(_q.text),
+              key: ValueKey('$_qIndex:${_q.text}'),
               style: Theme.of(context).textTheme.displayMedium
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),

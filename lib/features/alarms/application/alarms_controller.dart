@@ -69,6 +69,7 @@ class AlarmsController extends Notifier<List<UygAlarm>> {
   Future<void> markOneShotDone(int alarmId) async {
     final a = _repo.byId(alarmId);
     if (a == null || a.isRepeating || !a.enabled) return;
+    await _scheduler.cancelOneShotPending(alarmId);
     await _repo.save(a.copyWith(enabled: false));
     state = _repo.all();
   }

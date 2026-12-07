@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/l10n.dart';
 import '../domain/challenge_type.dart';
@@ -73,7 +74,27 @@ class _CodeScannerState extends ConsumerState<CodeScanner> {
               errorBuilder: (_, error) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(t('cameraError'), textAlign: TextAlign.center),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(t('cameraError'), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => _controller.start(),
+                            child: Text(t('retry')),
+                          ),
+                          TextButton(
+                            onPressed: openAppSettings,
+                            child: Text(t('openIt')),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

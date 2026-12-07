@@ -51,9 +51,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       context: context,
       builder: (c) => AlertDialog(
         title: Text(t('protectionOffTitle')),
-        content: MathChallenge(
-          difficulty: ch.Difficulty.medium,
-          onSolved: () => Navigator.pop(c, true),
+        content: SingleChildScrollView(
+          child: MathChallenge(
+            difficulty: ch.Difficulty.medium,
+            onSolved: () => Navigator.pop(c, true),
+          ),
         ),
         actions: [
           TextButton(
@@ -85,18 +87,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         context: context,
         showDragHandle: true,
         builder: (c) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (value, label) in options)
-                ListTile(
-                  title: Text(label),
-                  trailing: value == current
-                      ? const Icon(Icons.check, color: kAccent)
-                      : null,
-                  onTap: () => Navigator.pop(c, value),
-                ),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (value, label) in options)
+                  ListTile(
+                    title: Text(label),
+                    trailing: value == current
+                        ? const Icon(Icons.check, color: kAccent)
+                        : null,
+                    onTap: () => Navigator.pop(c, value),
+                  ),
+              ],
+            ),
           ),
         ),
       );

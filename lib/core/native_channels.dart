@@ -10,7 +10,11 @@ class SystemRingtones {
     final raw = await _channel.invokeListMethod<Map>('list') ?? const [];
     return [
       for (final m in raw)
-        (title: m['title'] as String, uri: m['uri'] as String),
+        if ((m['uri'] as String?)?.isNotEmpty == true)
+          (
+            title: (m['title'] as String?) ?? 'Ringtone',
+            uri: m['uri'] as String,
+          ),
     ];
   }
 
@@ -125,5 +129,5 @@ class SystemSettings {
       _channel.invokeMethod('openExactAlarmSettings');
 
   static Future<void> openSettings() =>
-      _channel.invokeMethod('openSystemSettings');
+      _channel.invokeMethod('openBatterySettings');
 }

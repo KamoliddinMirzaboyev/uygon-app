@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'ios_widgets.dart';
 import 'l10n.dart';
 import 'permissions.dart';
+import 'storage.dart';
 import 'theme.dart';
 
 /// Three short pages shown once: what the app does, the tasks, permissions.
@@ -19,6 +20,7 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _page = PageController();
   int _index = 0;
+  bool _busy = false;
 
   static const _icons = [Icons.alarm_on, Icons.task_alt, Icons.verified_user];
 
@@ -29,6 +31,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _next() async {
+    if (_busy) return;
     if (_index < 2) {
       await _page.nextPage(
         duration: const Duration(milliseconds: 450),
@@ -36,8 +39,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
       return;
     }
-    await Permissions.requestAll();
-    widget.onDone();
+    setState(() => _busy = true);
+    try {
+      await Storage.settings.put('permsAsked', true);
+      await Permissions.requestAll();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        widget.onDone();
+      }
+    }
   }
 
   @override
@@ -94,7 +105,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _next,
+                  onPressed: _busy ? null : _next,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 54),
                     backgroundColor: kAccent,
@@ -171,7 +182,7 @@ class _Page extends StatelessWidget {
           style: TextStyle(
             fontSize: 17,
             height: 1.4,
-            color: Colors.white.withValues(alpha: 0.65),
+            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
           ),
         ),
       ],

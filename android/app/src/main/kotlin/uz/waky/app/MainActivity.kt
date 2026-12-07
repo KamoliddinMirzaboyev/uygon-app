@@ -99,8 +99,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun playUri(uri: Uri) {
+        val player = MediaPlayer()
         try {
-            previewPlayer = MediaPlayer().apply {
+            player.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -112,7 +113,9 @@ class MainActivity : FlutterActivity() {
                 prepare()
                 start()
             }
-        } catch (e: Exception) {
+            previewPlayer = player
+        } catch (_: Exception) {
+            runCatching { player.release() }
             try {
                 previewRingtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -125,17 +128,41 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun playFilePath(path: String) {
-        previewPlayer = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
+        val player = MediaPlayer()
+        try {
+            player.apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(path)
+                isLooping = true
+                prepare()
+                start()
+            }
+            previewPlayer = player
+        } catch (_: Exception) {
+            runCatching { player.release() }
+        }
+    }
+
+    private fun openAppDetailsSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-            setDataSource(path)
-            isLooping = true
-            prepare()
-            start()
+        }
+    }
+
+    private fun startSettingsActivity(intent: Intent) {
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            openAppDetailsSettings()
         }
     }
 
@@ -186,18 +213,16 @@ class MainActivity : FlutterActivity() {
                     }
                     "openExactAlarmSettings" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            startActivity(
+                            startSettingsActivity(
                                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                                     .setData(Uri.parse("package:$packageName"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                         }
                         result.success(null)
                     }
-                    "openBatterySettings" -> {
-                        startActivity(
+                    "openBatterySettings", "openSystemSettings" -> {
+                        startSettingsActivity(
                             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                         result.success(null)
                     }
@@ -209,33 +234,51 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     // [{title, uri}] of the phone's alarm + ringtone sounds.
                     "list" -> {
-                        val manager = RingtoneManager(this).apply {
-                            setType(RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
-                        }
-                        val out = mutableListOf<Map<String, String>>()
-                        manager.cursor.use { c ->
-                            while (c.moveToNext()) {
-                                out.add(mapOf(
-                                    "title" to c.getString(RingtoneManager.TITLE_COLUMN_INDEX),
-                                    "uri" to manager.getRingtoneUri(c.position).toString(),
-                                ))
+                        try {
+                            val manager = RingtoneManager(this).apply {
+                                setType(RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
                             }
+                            val out = mutableListOf<Map<String, String>>()
+                            manager.cursor?.use { c ->
+                                while (c.moveToNext()) {
+                                    val uri = manager.getRingtoneUri(c.position)?.toString()
+                                        ?: continue
+                                    val title = c.getString(RingtoneManager.TITLE_COLUMN_INDEX)
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: "Ringtone"
+                                    out.add(mapOf(
+                                        "title" to title,
+                                        "uri" to uri,
+                                    ))
+                                }
+                            }
+                            result.success(out)
+                        } catch (e: Exception) {
+                            result.error("list_failed", e.message, null)
                         }
-                        result.success(out)
                     }
                     // The alarm service plays plain file paths, so copy the
                     // chosen sound into app_flutter/ringtones and return the
                     // path relative to it.
                     "copy" -> {
                         try {
-                            val uri = Uri.parse(call.argument<String>("uri")!!)
-                            val name = call.argument<String>("name")!!
+                            val uriArg = call.argument<String>("uri")
+                                ?: throw IllegalArgumentException("Missing uri")
+                            val rawName = call.argument<String>("name")
+                                ?: throw IllegalArgumentException("Missing name")
+                            val safeName = File(rawName).name
+                            if (safeName.isEmpty()) {
+                                throw IllegalArgumentException("Invalid file name")
+                            }
+                            val uri = Uri.parse(uriArg)
                             val dir = File(filesDir.parent, "app_flutter/ringtones").apply { mkdirs() }
-                            val target = File(dir, name)
-                            contentResolver.openInputStream(uri)!!.use { input ->
+                            val target = File(dir, safeName)
+                            val stream = contentResolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Cannot open ringtone stream")
+                            stream.use { input ->
                                 target.outputStream().use { input.copyTo(it) }
                             }
-                            result.success("ringtones/$name")
+                            result.success("ringtones/$safeName")
                         } catch (e: Exception) {
                             result.error("copy_failed", e.message, null)
                         }

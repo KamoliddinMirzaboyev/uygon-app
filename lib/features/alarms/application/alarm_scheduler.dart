@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:alarm/alarm.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/l10n.dart';
 import '../domain/uyg_alarm.dart';
@@ -72,6 +75,16 @@ class AlarmScheduler {
     final now = DateTime.now();
     for (final a in alarms) {
       if (!a.enabled) continue;
+      if (!a.isRepeating) {
+        final snoozeId = idFor(a.id, snoozeSlot);
+        final checkId = idFor(a.id, checkSlot);
+        final hasPendingCycle =
+            armed.containsKey(snoozeId) ||
+            armed.containsKey(checkId) ||
+            await Alarm.isRinging(snoozeId) ||
+            await Alarm.isRinging(checkId);
+        if (hasPendingCycle) continue;
+      }
       final slots = a.isRepeating ? a.days : {0};
       for (final slot in slots) {
         final nid = idFor(a.id, slot);
@@ -90,6 +103,13 @@ class AlarmScheduler {
     for (var slot = 0; slot <= 9; slot++) {
       await Alarm.stop(idFor(alarmId, slot));
     }
+  }
+
+  /// Stops primary and snooze slots for a finished one-shot alarm without
+  /// touching a wake-up check slot that may be scheduled right after.
+  Future<void> cancelOneShotPending(int alarmId) async {
+    await Alarm.stop(idFor(alarmId, 0));
+    await Alarm.stop(idFor(alarmId, snoozeSlot));
   }
 
   /// Re-arms the weekly slot after it rang (no-op for other slots).
@@ -142,13 +162,14 @@ class AlarmScheduler {
     final settings = AlarmSettings(
       id: nativeId,
       dateTime: when,
-      assetAudioPath: _audioPath(a.ringtone),
+      assetAudioPath: await _audioPath(a.ringtone),
       loopAudio: true,
       vibrate: true,
       // The challenge screen is the only way to silence it: no stop button
       // and swiping the notification away does not stop the alarm.
       warningNotificationOnKill: false,
       androidFullScreenIntent: true,
+      allowSameSecondScheduling: true,
       androidStopAlarmOnTermination: false,
       androidStaleAfter: const Duration(hours: 1),
       volumeSettings: VolumeSettings.fade(
@@ -167,11 +188,19 @@ class AlarmScheduler {
     await Alarm.set(alarmSettings: settings);
   }
 
-  static String? _audioPath(String ringtone) {
+  static Future<String?> _audioPath(String ringtone) async {
     if (ringtone == kSystemSound) return null;
     if (ringtone.startsWith(kBuiltInPrefix)) {
       return 'assets/sounds/${ringtone.substring(kBuiltInPrefix.length)}.wav';
     }
-    return ringtone; // relative to the app documents directory
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final file = File(
+        p.isAbsolute(ringtone) ? ringtone : p.join(docs.path, ringtone),
+      );
+      if (await file.exists()) return ringtone;
+    } catch (_) {}
+    // Fall back to a bundled sound so a deleted file never causes a silent alarm.
+    return 'assets/sounds/siren.wav';
   }
 }

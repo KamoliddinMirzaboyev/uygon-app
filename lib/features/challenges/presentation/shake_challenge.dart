@@ -31,7 +31,7 @@ class _ShakeChallengeState extends ConsumerState<ShakeChallenge> {
   }
 
   void _onShake() {
-    if (_done) return;
+    if (_done || !mounted) return;
     HapticFeedback.mediumImpact();
     setState(() => _shakes++);
     if (_shakes >= widget.count) {
